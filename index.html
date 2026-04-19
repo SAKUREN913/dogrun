@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monster Battle: Action Evolution</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=DotGothic16&display=swap');
+        
+        body {
+            background-color: #000;
+            color: white;
+            font-family: 'DotGothic16', sans-serif;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        .battle-area {
+            width: 100%;
+            height: 200px;
+            background: #000;
+            border: 4px solid #fff;
+            position: relative;
+            overflow: hidden;
+        }
+
+        #soul {
+            width: 16px;
+            height: 16px;
+            background-color: #ff0000;
+            position: absolute;
+            transform: translate(-50%, -50%);
+            z-index: 50;
+            clip-path: path('M8 1c1.5 0 3 .5 4 1.5.5.5 1 1.5 1 2.5 0 3.5-3.5 6.5-5 8.5-1.5-2-5-5-5-8.5 0-1 .5-2 1-2.5 1-1 2.5-1.5 4-1.5z');
+        }
+
+        .shake {
+            animation: shake 0.3s linear;
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translate(0, 0); }
+            25% { transform: translate(-5px, 0); }
+            50% { transform: translate(5px, 0); }
+            75% { transform: translate(-5px, 0); }
+        }
+
+        .pixel-border {
+            border: 4px solid #fff;
+        }
+
+        button:disabled {
+            opacity: 0.3;
+            cursor: not-allowed;
+        }
+
+        .d-pad {
+            display: grid;
+            grid-template-areas: ". up ." "left . right" ". down .";
+            gap: 4px;
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-2">
+
+    <!-- Background Music -->
+    <audio id="bgm" loop>
+        <source src="https://raw.githubusercontent.com/SAKUREN913/materials/main/Raging_Inferno.mp3" type="audio/mpeg">
+    </audio>
+
+    <div id="game-container" class="relative w-full max-w-md bg-black rounded-lg shadow-2xl overflow-hidden flex flex-col h-[98vh] pixel-border">
+        
+        <!-- Header Stats -->
+        <div class="bg-black p-2 grid grid-cols-3 gap-1 text-[10px] border-b-4 border-white">
+            <div>STAGE: <span id="win-count">0</span></div>
+            <div class="text-orange-400">ATK: <span id="stat-atk">10</span></div>
+            <div class="text-blue-400">MAG: <span id="stat-mag">20</span></div>
+            <div class="text-gray-400">DEF: <span id="stat-def">0</span></div>
+            <div class="text-purple-400">ITEM: <span id="item-count">0</span></div>
+        </div>
+
+        <!-- Monster View -->
+        <div class="p-2 flex flex-col items-center">
+            <div id="monster-sprite" class="text-5xl mb-1">🐭</div>
+            <div class="w-full text-center px-4">
+                <div class="text-[10px] mb-1"><span id="monster-name">WILD MOUSE</span> HP</div>
+                <div class="w-full bg-gray-900 border-2 border-white h-3">
+                    <div id="monster-hp-bar" class="bg-green-500 h-full transition-all duration-300" style="width: 100%;"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Action Game View -->
+        <div id="battle-box" class="mx-4 mb-2 battle-area flex items-center justify-center">
+            <div id="soul" class="hidden"></div>
+            <div id="battle-message" class="p-4 text-sm leading-relaxed w-full">
+                冒険が始まった...
+            </div>
+            <canvas id="bullet-canvas" class="absolute inset-0 hidden"></canvas>
+            <div id="timer-display" class="absolute top-1 right-2 text-[10px] hidden font-mono">8.0s</div>
+            <div id="game-type-label" class="absolute top-1 left-2 text-[8px] text-gray-500 hidden uppercase tracking-widest">MODE: CHASE</div>
+        </div>
+
+        <!-- Player HUD -->
+        <div class="px-4 py-1 flex items-center gap-2">
+            <span class="text-[10px] font-bold">HP</span>
+            <div class="flex-grow bg-red-900 h-3 border-2 border-white">
+                <div id="player-hp-bar" class="bg-yellow-400 h-full transition-all duration-300" style="width: 100%;"></div>
+            </div>
+            <span id="player-hp-text" class="text-[10px] min-w-[50px]">40/40</span>
+            <span class="text-[10px] text-blue-400 ml-2">MP:<span id="player-mp-text">15</span></span>
+        </div>
+
+        <!-- Action Panel -->
+        <div id="action-panel" class="p-2 grid grid-cols-2 gap-2 bg-black">
+            <button id="btn-phys" onclick="handleAction('physical')" class="border-2 border-white text-white py-2 text-xs hover:bg-white hover:text-black">物理攻撃</button>
+            <button id="btn-mag" onclick="handleAction('magic')" class="border-2 border-white text-white py-2 text-xs hover:bg-white hover:text-black">魔法(5)</button>
+            <button id="btn-item" onclick="handleAction('item')" class="border-2 border-white text-white py-2 text-xs hover:bg-white hover:text-black">アイテム(素材1)</button>
+            <button id="btn-def" onclick="handleAction('defend')" class="border-2 border-white text-white py-2 text-xs hover:bg-white hover:text-black">防御(MP+4)</button>
+        </div>
+
+        <!-- Virtual Controls -->
+        <div id="controls" class="p-2 flex justify-center bg-gray-950 border-t-2 border-white">
+            <div class="d-pad">
+                <button onmousedown="input.up=true" onmouseup="input.up=false" ontouchstart="input.up=true; return false;" ontouchend="input.up=false" style="grid-area: up" class="w-10 h-10 border-2 border-white flex items-center justify-center">▲</button>
+                <button onmousedown="input.left=true" onmouseup="input.left=false" ontouchstart="input.left=true; return false;" ontouchend="input.left=false" style="grid-area: left" class="w-10 h-10 border-2 border-white flex items-center justify-center">◀</button>
+                <button onmousedown="input.right=true" onmouseup="input.right=false" ontouchstart="input.right=true; return false;" ontouchend="input.right=false" style="grid-area: right" class="w-10 h-10 border-2 border-white flex items-center justify-center">▶</button>
+                <button onmousedown="input.down=true" onmouseup="input.down=false" ontouchstart="input.down=true; return false;" ontouchend="input.down=false" style="grid-area: down" class="w-10 h-10 border-2 border-white flex items-center justify-center">▼</button>
+            </div>
+        </div>
+
+        <!-- Victory Overlay -->
+        <div id="rest-phase" class="hidden absolute inset-0 bg-black p-6 z-[60] overflow-y-auto">
+            <h2 class="text-2xl font-bold text-yellow-400 text-center mb-4">VICTORY!</h2>
+            <div id="drop-info" class="text-center text-sm text-cyan-400 mb-6 font-bold"></div>
+            <div class="space-y-4">
+                <button onclick="freeAction()" class="w-full border-2 border-white font-bold py-2 hover:bg-white hover:text-black">HP/MPを全快する</button>
+                <div class="border-2 border-white p-3">
+                    <p class="text-[10px] text-gray-400 mb-2">▼ 素材消費強化 (所持: <span id="rest-item-count">0</span>)</p>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="spendItem('atk')" class="upgrade-btn text-[10px] p-1 border border-white hover:bg-white hover:text-black">ATK+5</button>
+                        <button onclick="spendItem('mag')" class="upgrade-btn text-[10px] p-1 border border-white hover:bg-white hover:text-black">MAG+8</button>
+                        <button onclick="spendItem('def')" class="upgrade-btn text-[10px] p-1 border border-white hover:bg-white hover:text-black">DEF+2</button>
+                        <button onclick="spendItem('hp')" class="upgrade-btn text-[10px] p-1 border border-white hover:bg-white hover:text-black">HP+20</button>
+                    </div>
+                </div>
+            </div>
+            <button onclick="nextFloor()" class="mt-8 w-full bg-white text-black py-3 font-bold">次の階層へ ➔</button>
+        </div>
+
+        <!-- Game Over -->
+        <div id="game-over" class="hidden absolute inset-0 bg-black flex flex-col items-center justify-center p-6 text-center z-[70]">
+            <h2 class="text-4xl font-bold mb-4 text-red-600">DEFEAT</h2>
+            <button onclick="location.reload()" class="border-4 border-white px-8 py-2 font-bold text-white">RETRY</button>
+        </div>
+    </div>
+
+    <script>
+        let player = { hp: 40, maxHp: 40, mp: 15, maxMp: 15, atk: 10, mag: 20, def: 0, items: 0 };
+        let monster = { name: "", icon: "", hp: 0, maxHp: 0, atk: 0, gameType: 'BULLET' };
+        let winCount = 0;
+        let isPlayerTurn = true;
+        let soulPos = { x: 0, y: 0 };
+        let input = { up: false, down: false, left: false, right: false };
+        let bullets = [];
+        let enemies = [];
+        let beams = [];
+        let battleActive = false;
+        let avoidTimer = 0;
+        let bgmStarted = false;
+
+        const canvas = document.getElementById('bullet-canvas');
+        const ctx = canvas.getContext('2d');
+        const soul = document.getElementById('soul');
+        const battleBox = document.getElementById('battle-box');
+        const bgm = document.getElementById('bgm');
+
+        const monsterDb = [
+            { name: "はぐれスライム", icon: "💧", hp: 15, atk: 6, game: 'BULLET' },
+            { name: "いたずら小鬼", icon: "👺", hp: 30, atk: 10, game: 'CHASE' },
+            { name: "さまよう鎧", icon: "⚔️", hp: 60, atk: 15, game: 'BEAM' },
+            { name: "呪いの鏡", icon: "🪞", hp: 80, atk: 20, game: 'CHASE' },
+            { name: "火竜", icon: "🐲", hp: 300, atk: 30, game: 'MIX' }
+        ];
+
+        window.addEventListener('keydown', e => {
+            if (e.key === 'ArrowUp') input.up = true;
+            if (e.key === 'ArrowDown') input.down = true;
+            if (e.key === 'ArrowLeft') input.left = true;
+            if (e.key === 'ArrowRight') input.right = true;
+        });
+        window.addEventListener('keyup', e => {
+            if (e.key === 'ArrowUp') input.up = false;
+            if (e.key === 'ArrowDown') input.down = false;
+            if (e.key === 'ArrowLeft') input.left = false;
+            if (e.key === 'ArrowRight') input.right = false;
+        });
+
+        function playBGM() {
+            if (!bgmStarted) {
+                bgm.play().catch(e => console.log("Music play blocked until user interaction."));
+                bgmStarted = true;
+            }
+        }
+
+        function updateUI() {
+            document.getElementById('monster-hp-bar').style.width = `${(monster.hp/monster.maxHp)*100}%`;
+            document.getElementById('player-hp-bar').style.width = `${(player.hp/player.maxHp)*100}%`;
+            document.getElementById('player-hp-text').textContent = `${Math.ceil(player.hp)}/${player.maxHp}`;
+            document.getElementById('player-mp-text').textContent = player.mp;
+            document.getElementById('win-count').textContent = winCount;
+            document.getElementById('stat-atk').textContent = player.atk;
+            document.getElementById('stat-mag').textContent = player.mag;
+            document.getElementById('stat-def').textContent = player.def;
+            document.getElementById('item-count').textContent = player.items;
+            document.getElementById('rest-item-count').textContent = player.items;
+            document.querySelectorAll('.upgrade-btn').forEach(b => b.disabled = player.items < 1);
+        }
+
+        function spawnMonster() {
+            let index = Math.min(Math.floor(winCount / 2), monsterDb.length - 1);
+            const base = monsterDb[index];
+            const scale = 1 + (winCount * 0.15);
+            monster = {
+                name: base.name, icon: base.icon,
+                hp: Math.floor(base.hp * scale), maxHp: Math.floor(base.hp * scale),
+                atk: Math.floor(base.atk * scale), gameType: base.game
+            };
+            document.getElementById('monster-name').textContent = monster.name;
+            document.getElementById('monster-sprite').textContent = monster.icon;
+            document.getElementById('battle-message').textContent = `${monster.name}が現れた！`;
+            
+            document.querySelectorAll('#action-panel button').forEach(b => b.disabled = false);
+            isPlayerTurn = true;
+            updateUI();
+        }
+
+        async function handleAction(type) {
+            playBGM(); // 最初のボタン操作でBGMを開始
+            if (!isPlayerTurn) return;
+            isPlayerTurn = false;
+            document.querySelectorAll('#action-panel button').forEach(b => b.disabled = true);
+
+            let dmg = 0;
+            if (type === 'physical') {
+                dmg = Math.floor(player.atk * (0.9 + Math.random() * 0.2));
+            } else if (type === 'magic') {
+                if (player.mp < 5) { 
+                    document.getElementById('battle-message').textContent = "MP不足！"; 
+                    isPlayerTurn = true; 
+                    document.querySelectorAll('#action-panel button').forEach(b => b.disabled = false); 
+                    return; 
+                }
+                player.mp -= 5; dmg = Math.floor(player.mag * (1.1 + Math.random() * 0.4));
+            } else if (type === 'item') {
+                if (player.items < 1) {
+                    document.getElementById('battle-message').textContent = "素材が足りない！";
+                    isPlayerTurn = true;
+                    document.querySelectorAll('#action-panel button').forEach(b => b.disabled = false);
+                    return;
+                }
+                player.items--;
+                player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.5);
+                player.mp = Math.min(player.maxMp, player.mp + player.maxMp * 0.5);
+                document.getElementById('battle-message').textContent = "素材を調合してHP/MPを回復！";
+                updateUI();
+            } else if (type === 'defend') {
+                player.mp = Math.min(player.maxMp, player.mp + 4);
+                document.getElementById('battle-message').textContent = "防御を固めている。";
+            }
+
+            if (dmg > 0) {
+                monster.hp -= dmg;
+                document.getElementById('battle-message').textContent = `${monster.name}に ${dmg} ダメージ！`;
+            }
+            
+            updateUI();
+            if (monster.hp <= 0) return victory();
+            
+            await new Promise(r => setTimeout(r, 1000));
+            startEnemyTurn();
+        }
+
+        function startEnemyTurn() {
+            battleActive = true;
+            avoidTimer = 8;
+            bullets = []; enemies = []; beams = [];
+            
+            document.getElementById('battle-message').classList.add('hidden');
+            document.getElementById('bullet-canvas').classList.remove('hidden');
+            document.getElementById('soul').classList.remove('hidden');
+            document.getElementById('timer-display').classList.remove('hidden');
+            document.getElementById('game-type-label').classList.remove('hidden');
+
+            const rect = battleBox.getBoundingClientRect();
+            canvas.width = rect.width;
+            canvas.height = rect.height;
+            soulPos = { x: rect.width / 2, y: rect.height / 2 };
+
+            let currentMode = monster.gameType;
+            if (currentMode === 'MIX') {
+                const modes = ['BULLET', 'CHASE', 'BEAM'];
+                currentMode = modes[Math.floor(Math.random() * modes.length)];
+            }
+            document.getElementById('game-type-label').textContent = `MODE: ${currentMode}`;
+
+            const gameLoop = setInterval(() => {
+                avoidTimer -= 0.016;
+                document.getElementById('timer-display').textContent = `${Math.max(0, avoidTimer).toFixed(1)}s`;
+                
+                updateSoulPhysics();
+                
+                if (currentMode === 'BULLET') runBulletMode();
+                if (currentMode === 'CHASE') runChaseMode();
+                if (currentMode === 'BEAM') runBeamMode();
+
+                drawFrame();
+
+                if (avoidTimer <= 0 || player.hp <= 0) {
+                    clearInterval(gameLoop);
+                    endEnemyTurn();
+                    if (player.hp <= 0) defeat();
+                }
+            }, 16);
+        }
+
+        function updateSoulPhysics() {
+            const speed = 3.5;
+            if (input.up) soulPos.y -= speed;
+            if (input.down) soulPos.y += speed;
+            if (input.left) soulPos.x -= speed;
+            if (input.right) soulPos.x += speed;
+
+            soulPos.x = Math.max(8, Math.min(canvas.width - 8, soulPos.x));
+            soulPos.y = Math.max(8, Math.min(canvas.height - 8, soulPos.y));
+            
+            soul.style.left = `${soulPos.x}px`;
+            soul.style.top = `${soulPos.y}px`;
+        }
+
+        function runBulletMode() {
+            if (Math.random() > 0.92) {
+                bullets.push({ x: Math.random() * canvas.width, y: -10, vx: (Math.random()-0.5)*2, vy: 3+Math.random()*2, size: 5 });
+            }
+            bullets.forEach(b => { b.x += b.vx; b.y += b.vy; });
+            bullets = bullets.filter(b => b.y < canvas.height + 20);
+            bullets.forEach(b => checkHit(b.x, b.y, b.size));
+        }
+
+        function runChaseMode() {
+            let targetCount = Math.floor((8 - avoidTimer) * 1.2) + 1;
+            targetCount = Math.min(targetCount, 8);
+
+            if (enemies.length < targetCount) {
+                enemies.push({ 
+                    x: Math.random() > 0.5 ? -20 : canvas.width + 20, 
+                    y: Math.random() * canvas.height, 
+                    speed: 1.2 + Math.random() * 0.8 
+                });
+            }
+            
+            enemies.forEach(e => {
+                const angle = Math.atan2(soulPos.y - e.y, soulPos.x - e.x);
+                e.x += Math.cos(angle) * e.speed;
+                e.y += Math.sin(angle) * e.speed;
+                checkHit(e.x, e.y, 8);
+            });
+        }
+
+        function runBeamMode() {
+            if (Math.random() > 0.96) {
+                const isVert = Math.random() > 0.5;
+                beams.push({ 
+                    isVert, 
+                    pos: isVert ? Math.random() * canvas.width : Math.random() * canvas.height, 
+                    timer: 50, 
+                    active: 10 
+                });
+            }
+            beams.forEach(b => {
+                b.timer--;
+                if (b.timer <= 0) {
+                    b.active--;
+                    if (b.active > 0) {
+                        if (b.isVert) {
+                            if (Math.abs(soulPos.x - b.pos) < 15) takeDamage();
+                        } else {
+                            if (Math.abs(soulPos.y - b.pos) < 15) takeDamage();
+                        }
+                    }
+                }
+            });
+            beams = beams.filter(b => b.active > 0);
+        }
+
+        function checkHit(x, y, r) {
+            const dist = Math.sqrt((x - soulPos.x)**2 + (y - soulPos.y)**2);
+            if (dist < r + 5) takeDamage();
+        }
+
+        function takeDamage() {
+            let d = (monster.atk / 60);
+            player.hp -= d;
+            document.getElementById('game-container').classList.add('shake');
+            setTimeout(() => document.getElementById('game-container').classList.remove('shake'), 50);
+            updateUI();
+        }
+
+        function drawFrame() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            beams.forEach(b => {
+                if (b.timer > 0) {
+                    ctx.strokeStyle = "rgba(255, 0, 0, 0.6)";
+                    ctx.setLineDash([5, 5]);
+                    ctx.lineWidth = 2;
+                } else {
+                    ctx.strokeStyle = "#fff";
+                    ctx.setLineDash([]);
+                    ctx.lineWidth = 15;
+                    ctx.shadowBlur = 10;
+                    ctx.shadowColor = "#fff";
+                }
+                ctx.beginPath();
+                if (b.isVert) { ctx.moveTo(b.pos, 0); ctx.lineTo(b.pos, canvas.height); }
+                else { ctx.moveTo(0, b.pos); ctx.lineTo(canvas.width, b.pos); }
+                ctx.stroke();
+                
+                ctx.lineWidth = 1;
+                ctx.setLineDash([]);
+                ctx.shadowBlur = 0;
+            });
+
+            ctx.fillStyle = "#fff";
+            bullets.forEach(b => {
+                ctx.beginPath(); ctx.arc(b.x, b.y, b.size, 0, Math.PI*2); ctx.fill();
+            });
+            
+            enemies.forEach((e, i) => {
+                ctx.fillStyle = i === 0 ? "#ff0" : "#f0f";
+                ctx.beginPath(); ctx.rect(e.x-6, e.y-6, 12, 12); ctx.fill();
+            });
+        }
+
+        function endEnemyTurn() {
+            battleActive = false;
+            document.getElementById('battle-message').classList.remove('hidden');
+            document.getElementById('bullet-canvas').classList.add('hidden');
+            document.getElementById('soul').classList.add('hidden');
+            document.getElementById('timer-display').classList.add('hidden');
+            document.getElementById('game-type-label').classList.add('hidden');
+            
+            if (player.hp > 0) {
+                document.querySelectorAll('#action-panel button').forEach(b => b.disabled = false);
+                document.getElementById('battle-message').textContent = "あなたのターン！";
+                isPlayerTurn = true;
+            }
+            updateUI();
+        }
+
+        function victory() {
+            winCount++;
+            player.items++;
+            document.getElementById('drop-info').textContent = "素材を入手した！";
+            document.getElementById('rest-phase').classList.remove('hidden');
+            updateUI();
+        }
+
+        function freeAction() {
+            player.hp = player.maxHp;
+            player.mp = player.maxMp;
+            document.getElementById('battle-message').textContent = "休息して準備が整った。";
+            nextFloor();
+        }
+
+        function spendItem(stat) {
+            if (player.items < 1) return;
+            player.items--;
+            if (stat === 'atk') player.atk += 5;
+            if (stat === 'mag') player.mag += 8;
+            if (stat === 'def') player.def += 2;
+            if (stat === 'hp') { player.maxHp += 20; player.hp += 20; }
+            updateUI();
+        }
+
+        function nextFloor() {
+            document.getElementById('rest-phase').classList.add('hidden');
+            spawnMonster();
+        }
+
+        function defeat() {
+            document.getElementById('game-over').classList.remove('hidden');
+        }
+
+        spawnMonster();
+    </script>
+</body>
+</html>
